@@ -1,0 +1,68 @@
+# Logan Jenkins
+# CSC 154
+# 11/28/2026
+# Client-side code for a secure chat application
+
+# import socket programming library
+import sys
+import socket
+# import thread module
+import threading
+# import paths
+from pathlib import Path
+# import time
+import time
+
+import json
+
+# thread function
+def threaded(cli_sock):
+
+    # Check for timeout 
+    try:
+        # Continuously wait for imput
+        while True:    
+            # data received from client
+            data = cli_sock.recv(1024)
+            print(json.loads(data.decode()))
+            cli_sock.send("Message Recieved".encode())
+
+    # In case of a timeout
+    except OSError:
+        #Close the socket
+        cli_sock.close()
+
+# Main function
+def main():
+    # Checks for the correct number of arguments
+    if len(sys.argv)!=2:
+        print("Usage: python server.py <port number>")
+        sys.exit(1)
+    # Set the port number
+    port = int(sys.argv[1])
+    # creates the TCP socket
+    serv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # Binds the socket
+    serv_sock.bind(("0.0.0.0", port))
+
+    print("The Chat Server Started")
+
+    # put the socket into listening mode
+    serv_sock.listen(10)
+
+    # a forever loop until client wants to exit
+    while True:
+        # establish connection with client
+        cli_sock, addr = serv_sock.accept()
+        # Sets timeout
+        cli_sock.settimeout(60)
+        # lock acquired by client
+        # print_lock.acquire()
+        print('Connected to :', addr[0], ':', addr[1])
+        # Start a new thread and return its identifier
+        t1 = threading.Thread(target = threaded, args=(cli_sock,))
+        # receive_thread = threading.Thread(target=receive,args=(nickname, client_socket,))
+        t1.start()
+
+if __name__ == "__main__":
+    main()

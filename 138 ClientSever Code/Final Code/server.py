@@ -3,6 +3,89 @@
 # 11/25/2025
 # Server-side code for a basic chat application
 
+import os
+import base64
+import hashlib
+
+from cryptography.hazmat.primitives.asymmetric import rsa, padding, utils
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.exceptions import InvalidSignature, InvalidTag
+
+
+# ---------- helpers ----------
+def b64(data: bytes) -> str:
+    """Show bytes as readable base64 text (shortened if long)."""
+    s = base64.b64encode(data).decode()
+    return s if len(s) <= 60 else s[:60] + "..."
+
+
+OAEP = padding.OAEP(
+    mgf=padding.MGF1(algorithm=hashes.SHA256()),
+    algorithm=hashes.SHA256(),
+    label=None,
+)
+PSS = padding.PSS(
+    mgf=padding.MGF1(hashes.SHA256()),
+    salt_length=padding.PSS.MAX_LENGTH,
+)
+
+
+# ---------- key setup ----------
+def generate_keypair(name: str, password: bytes):
+    """Create an RSA key pair, save it to PEM files, return (private, public)."""
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key()
+
+    with open(f"{name}_private.pem", "wb") as f:
+        f.write(private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.BestAvailableEncryption(password),
+        ))
+    with open(f"{name}_public.pem", "wb") as f:
+        f.write(public_key.public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        ))
+    print(f"  Created {name}_private.pem and {name}_public.pem")
+    return private_key, public_key
+
+
+# ---------- sender (User A) ----------
+def sender_encrypt_and_sign(message: str, receiver_public_key, sender_private_key):
+    print("\n========== SENDER (User A) ==========")
+    data = message.encode("utf-8")
+
+    # 1. AES key + encrypt message
+    aes_key = AESGCM.generate_key(bit_length=256)
+    nonce = os.urandom(12)
+    ciphertext = AESGCM(aes_key).encrypt(nonce, data, None)
+    print(f"[1] AES-256 key generated : {b64(aes_key)}")
+    print(f"[2] Encrypted message     : {b64(ciphertext)}")
+
+    # 2. Encrypt AES key with receiver's public key
+    encrypted_aes_key = receiver_public_key.encrypt(aes_key, OAEP)
+    print(f"[3] AES key encrypted with User B's public key: {b64(encrypted_aes_key)}")
+
+    # 3. Hash the message
+    digest = hashlib.sha256(data).digest()
+    print(f"[4] SHA-256 hash of message: {digest.hex()}")
+
+    # 4. Sign the hash with sender's private key
+    signature = sender_private_key.sign(
+        digest, PSS, utils.Prehashed(hashes.SHA256())
+    )
+    print(f"[5] Signature (User A's private key): {b64(signature)}")
+
+    # This bundle is what would be "sent" to User B
+    return {
+        "encrypted_aes_key": encrypted_aes_key,
+        "nonce": nonce,
+        "ciphertext": ciphertext,
+        "signature": signature,
+    }
+
 
 # import socket programming library
 import sys
@@ -39,6 +122,9 @@ def threaded(cli_sock):
             if command == "JOIN":
                 # Join function returns user, which is used to validate someone has joined the chatroom for other functions
                 user = join(cli_sock,extra)
+                if user == -1:
+                    cli_sock.close()
+                    break
             elif command == "LIST":
                 list(cli_sock,user)
             elif command == "QUIT":
@@ -79,6 +165,14 @@ def join(cli_sock, extra):
     # Access global client list
     global cliList
 
+    userdata = extra.split(r' ')
+
+    if len(userdata) != 3:
+        cli_sock.send("Invalid Arguments Sent. Closing Connection...")
+        return -1
+    
+    user = userdata[0]
+    
     # If the client list hasn't yet reached 10, continue
     if len(cliList) != 10:
         # Checks the user hasn't already joined
@@ -89,7 +183,7 @@ def join(cli_sock, extra):
                 cli_sock.send(data.encode())
                 return
         # If they haven't, adds them to the client list
-        cliList.append(tuple((extra,cli_sock)))
+        # cliList.append(tuple((extra,cli_sock)))
         print(f"{extra} joined the chatroom!")
         # Informs everyone the new user has joined the chatroom
         data = f"{extra} joined!"
@@ -269,7 +363,7 @@ def main():
     # creates the TCP socket
     serv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     # Binds the socket
-    serv_sock.bind(("0.0.0.0", port))
+    serv_sock.bind(("127.0.0.1", port))
 
     print("The Chat Server Started")
 

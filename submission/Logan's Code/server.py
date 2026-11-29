@@ -100,7 +100,7 @@ def main():
     # creates the TCP socket
     serv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     # Binds the socket
-    serv_sock.bind(("0.0.0.0", port))
+    serv_sock.bind(("127.0.0.1", port))
 
     print("The Chat Server Started")
 

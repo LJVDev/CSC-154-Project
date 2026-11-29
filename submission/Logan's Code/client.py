@@ -107,7 +107,7 @@ def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
     
     # 1. Recover AES key with receiver's private key
     try:
-        aes_key = receiver_private_key.decrypt(base64.b64encode(package["encrypted_aes_key"]), OAEP)
+        aes_key = receiver_private_key.decrypt(base64.b64encode(package["encrypted_aes_key"].encode()), OAEP)
     except ValueError:
         print("[X] Could not decrypt the AES key (wrong key or corrupted).")
         return None
@@ -191,10 +191,10 @@ def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
             "sender": username,
             "recipient": recipient,
         },
-        "encrypted_aes_key": b64(encrypted_aes_key),
-        "nonce": b64(nonce),
-        "ciphertext": b64(ciphertext),
-        "signature": b64(signature),
+        "encrypted_aes_key": base64.b64encode(encrypted_aes_key).decode(),
+        "nonce": base64.b64encode(nonce).decode(),
+        "ciphertext": base64.b64encode(ciphertext).decode(),
+        "signature": base64.b64encode(signature).decode(),
     }
 
 
@@ -227,6 +227,9 @@ def speak(serv_sock):
             if command.upper() == "MESG":
                 sender_encrypt_and_sign(plainText, privateKey, serv_sock)
                 sendMessage("MESG", serv_sock)
+                data = serv_sock.recv(1024)
+                message = receiver_decrypt_and_verify(json.loads(data.decode()),privateKey, serv_sock)
+                print(message)
             elif command.upper() == "LIST":
                 sendMessage("LIST", serv_sock)
             elif command.upper() == "QUIT":
@@ -337,15 +340,16 @@ def main():
     sendMessage("JOIN", serv_sock)
     
     # Creates 2 threads, one to listen for user input and send it to the server and one to listen for server messages and display them
-    t1 = threading.Thread(target = listen, args=(serv_sock,))
+    #t1 = threading.Thread(target = listen, args=(serv_sock,))
     t2 = threading.Thread(target = speak, args=(serv_sock,))
 
     # Start both threads
-    t1.start()
+    #t1.start()
     t2.start()
 
     # Wait for the listening thread to finish
-    t1.join()
+    #t1.join()
+    t2.join()
    
     # close the connection
     serv_sock.close()

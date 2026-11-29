@@ -20,6 +20,27 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidSignature, InvalidTag
 
 import json
+import re
+
+
+# Message Format
+message = {
+    "header": {
+        "type": "",
+        "sender": "",
+        "recipient": "",
+    },
+    "encrypted_aes_key": "",
+    "nonce": "",
+    "ciphertext": "",
+    "signature": "",
+}
+
+publicKey = ""
+privateKey = ""
+username = ""
+password = ""
+
 
 # ---------- helpers ----------
 def b64(data: bytes) -> str:
@@ -37,6 +58,7 @@ PSS = padding.PSS(
     mgf=padding.MGF1(hashes.SHA256()),
     salt_length=padding.PSS.MAX_LENGTH,
 )
+
 
 # ---------- key setup ----------
 def generate_keypair(name: str, password: bytes):
@@ -58,19 +80,125 @@ def generate_keypair(name: str, password: bytes):
     print(f"  Created {name}_private.pem and {name}_public.pem")
     return private_key, public_key
 
-# Message Format
-message = {
-    "header": {
-        "type": "",
-        "sender": "",
-        "recipient": "",
-    },
-    "encrypted_aes_key": "",
-    "nonce": "",
-    "ciphertext": "",
-    "signature": "",
-}
 
+# ---------- receiver (User B) ----------
+def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
+    
+    global message
+    recipient = package["header"]["recipient"]
+    
+    message = {
+        "header": {
+            "type": "REQU",
+            "sender": username,
+            "recipient": recipient,
+        },
+        "encrypted_aes_key": "N/A",
+        "nonce": "N/A",
+        "ciphertext": "N/A",
+        "signature": "N/A",
+    }
+    toSend = json.dumps(message).encode()
+    serv_sock.send(toSend)
+    reply = serv_sock.recv(1024)
+    sendPub = serialization.load_pem_public_key(reply)
+
+    print(package)
+    
+    # 1. Recover AES key with receiver's private key
+    try:
+        aes_key = receiver_private_key.decrypt(base64.b64encode(package["encrypted_aes_key"]), OAEP)
+    except ValueError:
+        print("[X] Could not decrypt the AES key (wrong key or corrupted).")
+        return None
+    print(f"[1] AES key recovered with User B's private key: {b64(aes_key)}")
+
+    # 2. Decrypt the message (GCM also checks it wasn't modified)
+    try:
+        data = AESGCM(aes_key).decrypt(package["nonce"].encode(), package["ciphertext"].encode(), None)
+    except InvalidTag:
+        print("[X] Decryption failed: ciphertext was tampered with.")
+        return None
+    message = data.decode("utf-8")
+    print(f"[2] Decrypted message: {message}")
+
+    # 3. Hash the decrypted message
+    digest = hashlib.sha256(data).digest()
+    print(f"[3] SHA-256 hash of decrypted message: {digest.hex()}")
+
+    # 4. Verify signature with sender's public key
+    try:
+        sendPub.verify(
+            package["signature"], digest, PSS, utils.Prehashed(hashes.SHA256())
+        )
+        print("[4] Signature VALID: message is from User A and unchanged.")
+    except InvalidSignature:
+        print("[X] Signature INVALID: not from User A, or message was altered.")
+        return None
+
+    return message
+
+
+# ---------- sender message encryption function ----------
+def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
+    global message
+
+    data = extra.rsplit(" ", 1)
+    recipient = data[0]
+    plainText = data[1].encode("utf-8")
+
+    message = {
+        "header": {
+            "type": "REQU",
+            "sender": username,
+            "recipient": recipient,
+        },
+        "encrypted_aes_key": "N/A",
+        "nonce": "N/A",
+        "ciphertext": "N/A",
+        "signature": "N/A",
+    }
+    toSend = json.dumps(message).encode()
+    serv_sock.send(toSend)
+    reply = serv_sock.recv(1024)
+    recepPub = serialization.load_pem_public_key(reply)
+
+    # 1. AES key + encrypt message
+    aes_key = AESGCM.generate_key(bit_length=256)
+    nonce = os.urandom(12)
+    ciphertext = AESGCM(aes_key).encrypt(nonce, plainText, None)
+    print(f"[1] AES-256 key generated : {b64(aes_key)}")
+    print(f"[2] Encrypted message     : {b64(ciphertext)}")
+
+    # 2. Encrypt AES key with receiver's public key
+    encrypted_aes_key = recepPub.encrypt(aes_key, OAEP)
+    print(f"[3] AES key encrypted with User B's public key: {b64(encrypted_aes_key)}")
+
+    # 3. Hash the message
+    digest = hashlib.sha256(plainText).digest()
+    print(f"[4] SHA-256 hash of message: {digest.hex()}")
+
+    # 4. Sign the hash with sender's private key
+    signature = sender_private_key.sign(
+        digest, PSS, utils.Prehashed(hashes.SHA256())
+    )
+    print(f"[5] Signature (User A's private key): {b64(signature)}")
+
+    # This bundle is what would be "sent" to User B
+    message = {
+        "header": {
+            "type": "MESG",
+            "sender": username,
+            "recipient": recipient,
+        },
+        "encrypted_aes_key": b64(encrypted_aes_key),
+        "nonce": b64(nonce),
+        "ciphertext": b64(ciphertext),
+        "signature": b64(signature),
+    }
+
+
+# ---------- listen function ----------
 # Function that listens for incoming messages from the server and displays them
 def listen(serv_sock):
     # Checks for timeout
@@ -78,10 +206,8 @@ def listen(serv_sock):
         # Prints data recieved 
         while True:
             data = serv_sock.recv(1024)
-            # If the data QUIT is recieved, breaks
-            if data.decode() == "QUIT":
-                break
-            print(data.decode())
+            message = receiver_decrypt_and_verify(json.loads(data.decode()),privateKey, serv_sock)
+            print(message)
     # On timeout
     except OSError:
         # Informs the client they've timed out and returns
@@ -89,6 +215,7 @@ def listen(serv_sock):
         return
         
 
+# ---------- speak function ----------
 def speak(serv_sock):
     # Checks for timeout
     try:
@@ -96,38 +223,109 @@ def speak(serv_sock):
         while True:
             data = input()
             command = str(data)[:4].upper()
+            plainText = str(data)[5:]
             if command.upper() == "MESG":
-                #print("Message")
-                toSend = json.dumps(message).encode()
-                serv_sock.send(toSend)
-                reply = serv_sock.recv(1024)
-                print(reply.decode())
+                sender_encrypt_and_sign(plainText, privateKey, serv_sock)
+                sendMessage("MESG", serv_sock)
             elif command.upper() == "LIST":
-                print("List")
+                sendMessage("LIST", serv_sock)
             elif command.upper() == "QUIT":
+                sendMessage("QUIT", serv_sock)
+                break
+            elif command.upper() == "TEST":
+                serv_sock.send(publicKey)
                 break
             else:
                 print(f"Unknown Command. Acceptable Commands: \nMESG\nLIST\nQUIT\n")
-
-            #serv_sock.send(message.encode())
-            # If QUIT is sent, breaks
     # On timeout returns
     except OSError:
         return
 
-def sendMessage(command, extra):
-    print("send")
 
+# ---------- send a message function ----------
+def sendMessage(command, serv_sock):
+    global message
+    
+    if command == 'JOIN':
+        message = {
+            "header": {
+                "type": "JOIN",
+                "sender": username,
+                "recipient": publicKey.public_bytes(
+                    encoding=serialization.Encoding.PEM,
+                    format=serialization.PublicFormat.SubjectPublicKeyInfo,
+                    ).decode()
+            },
+            "encrypted_aes_key": "N/A",
+            "nonce": "N/A",
+            "ciphertext": "N/A",
+            "signature": "N/A",
+        }
+        toSend = json.dumps(message).encode()
+        serv_sock.send(toSend)
+        #reply = serv_sock.recv(1024)
+        #print(reply.decode())
+    elif command == 'MESG':
+        toSend = json.dumps(message).encode()
+        serv_sock.send(toSend)
+    elif command == 'LIST':
+        message = {
+            "header": {
+                "type": "LIST",
+                "sender": username,
+                "recipient": username,
+            },
+            "encrypted_aes_key": "N/A",
+            "nonce": "N/A",
+            "ciphertext": "N/A",
+            "signature": "N/A",
+        }
+        toSend = json.dumps(message).encode()
+        serv_sock.send(toSend)
+        reply = serv_sock.recv(1024)
+        print(reply.decode())
+    elif command == 'QUIT':
+        message = {
+            "header": {
+                "type": "QUIT",
+                "sender": username,
+                "recipient": username,
+            },
+            "encrypted_aes_key": "N/A",
+            "nonce": "N/A",
+            "ciphertext": "N/A",
+            "signature": "N/A",
+        }
+        toSend = json.dumps(message).encode()
+        serv_sock.send(toSend)
+
+
+# ---------- main ----------
 # Main function
 def main():
+
+    global username, password, publicKey, privateKey
 
     # Checks for correct number of arguments
     if len(sys.argv)!=3:	
         print("Usage: python client.py <server_ip> <server_port>")
         sys.exit(1)
+
     host = sys.argv[1]
     # Define the port on which you want to connect
     port = int(sys.argv[2])
+    
+    while True:
+        if not re.search(r"^[a-zA-Z0-9]{3,10}$", username):
+            username = input("Please enter your username. (3-10 Characters)")
+            continue
+        if not re.search(r"^[a-zA-Z0-9]{5,16}$", password):
+            password = input("Please enter your password. (8-16 Characters)")
+            continue
+        break
+    print("Generating Key Pair...")
+    privateKey, publicKey = generate_keypair(username, password.encode())
+    
     # Creates the socket
     serv_sock = socket.socket(socket.AF_INET,socket.SOCK_STREAM)
     # Sets the timeout time
@@ -136,29 +334,7 @@ def main():
     # connect to server on local computer
     serv_sock.connect((host,port))
 
-    print("Please Select a Username: ")
-    username = input()
-    speak(serv_sock);
-
-    """
-    # Checks for correct number of arguments
-    if len(sys.argv)!=3:	
-        print("Usage: python client.py <server_ip> <server_port>")
-        sys.exit(1)
-    host = sys.argv[1]
-    # Define the port on which you want to connect
-    port = int(sys.argv[2])
-    # Creates the socket
-    serv_sock = socket.socket(socket.AF_INET,socket.SOCK_STREAM)
-    # Sets the timeout time
-    serv_sock.settimeout(60)
-
-    # connect to server on local computer
-    serv_sock.connect((host,port))
-
-    # Displays the initial message and sends the response to the server
-    message = input("Enter JOIN followed by your username: ")
-    serv_sock.send(message.encode())
+    sendMessage("JOIN", serv_sock)
     
     # Creates 2 threads, one to listen for user input and send it to the server and one to listen for server messages and display them
     t1 = threading.Thread(target = listen, args=(serv_sock,))
@@ -168,14 +344,11 @@ def main():
     t1.start()
     t2.start()
 
-        
-
     # Wait for the listening thread to finish
     t1.join()
    
     # close the connection
     serv_sock.close()
-    """
 
 if __name__ == "__main__":
     main()

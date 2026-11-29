@@ -12,8 +12,10 @@ import threading
 from pathlib import Path
 # import time
 import time
-
 import json
+
+# A list of all the current clients
+cliList = list()
 
 # thread function
 def threaded(cli_sock):
@@ -24,13 +26,68 @@ def threaded(cli_sock):
         while True:    
             # data received from client
             data = cli_sock.recv(1024)
-            print(json.loads(data.decode()))
-            cli_sock.send("Message Recieved".encode())
+            
+            message = json.loads(data.decode())
+            print(message)
+            if message["header"]["type"] == "JOIN":
+                join(message, cli_sock)
+            elif message["header"]["type"] == "REQU":
+                requ(message, cli_sock)
+            elif message["header"]["type"] == "MESG":
+                mesg(message, cli_sock)
+            elif message["header"]["type"] == "LIST":
+                print("List")
+            elif message["header"]["type"] == "QUIT":
+                print("Quit")
+            else:
+                print("ERROR: Unrecognized Message")
 
     # In case of a timeout
     except OSError:
         #Close the socket
         cli_sock.close()
+
+# ------------------ join function --------------------
+def join(message, cli_sock):
+    # Access global client list
+    global cliList
+
+    # If the client list hasn't yet reached 10, continue
+    if len(cliList) != 10:
+        print("Made it to join!")
+        cliList.append(tuple((message["header"]["sender"], message["header"]["recipient"],cli_sock)))
+        print("Appended")
+        print(cliList)
+        #MAKE THIS PART A LIST
+        #data = "You've joined!"
+        #cli_sock.send(data.encode())
+    else:
+        data = "Chat room is full!"
+        cli_sock.send(data.encode())
+        return 
+
+# ------------------- requ function ---------------------
+def requ(message, cli_sock):
+    global cliList
+    print("Made it to requ!")
+    print(message["header"]["recipient"])
+    for x in cliList:
+        print(x[0])
+        if x[0] == message["header"]["recipient"]:
+            cli_sock.send(x[1].encode())
+            return
+
+    #cli_sock.send("No such user found".encode())
+    return
+
+# -------------------- mesg function --------------------
+def mesg(message, cli_sock):
+    global cliList
+
+    for x in cliList:
+        if x[0] == message["header"]["recipient"]:
+            x[2].send(json.dumps(message).encode())
+            return 
 
 # Main function
 def main():

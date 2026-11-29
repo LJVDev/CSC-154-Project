@@ -107,7 +107,7 @@ def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
     
     # 1. Recover AES key with receiver's private key
     try:
-        aes_key = receiver_private_key.decrypt(base64.b64encode(package["encrypted_aes_key"].encode()), OAEP)
+        aes_key = receiver_private_key.decrypt(base64.decodebytes(package["encrypted_aes_key"].encode()), OAEP)
     except ValueError:
         print("[X] Could not decrypt the AES key (wrong key or corrupted).")
         return None
@@ -115,7 +115,7 @@ def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
 
     # 2. Decrypt the message (GCM also checks it wasn't modified)
     try:
-        data = AESGCM(aes_key).decrypt(package["nonce"].encode(), package["ciphertext"].encode(), None)
+        data = AESGCM(aes_key).decrypt(base64.decodebytes(package["nonce"].encode()), base64.decodebytes(package["ciphertext"].encode()), None)
     except InvalidTag:
         print("[X] Decryption failed: ciphertext was tampered with.")
         return None
@@ -129,7 +129,7 @@ def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
     # 4. Verify signature with sender's public key
     try:
         sendPub.verify(
-            package["signature"], digest, PSS, utils.Prehashed(hashes.SHA256())
+            base64.decodebytes(package["signature"].encode()), digest, PSS, utils.Prehashed(hashes.SHA256())
         )
         print("[4] Signature VALID: message is from User A and unchanged.")
     except InvalidSignature:
@@ -227,9 +227,6 @@ def speak(serv_sock):
             if command.upper() == "MESG":
                 sender_encrypt_and_sign(plainText, privateKey, serv_sock)
                 sendMessage("MESG", serv_sock)
-                data = serv_sock.recv(1024)
-                message = receiver_decrypt_and_verify(json.loads(data.decode()),privateKey, serv_sock)
-                print(message)
             elif command.upper() == "LIST":
                 sendMessage("LIST", serv_sock)
             elif command.upper() == "QUIT":
@@ -340,16 +337,15 @@ def main():
     sendMessage("JOIN", serv_sock)
     
     # Creates 2 threads, one to listen for user input and send it to the server and one to listen for server messages and display them
-    #t1 = threading.Thread(target = listen, args=(serv_sock,))
+    t1 = threading.Thread(target = listen, args=(serv_sock,))
     t2 = threading.Thread(target = speak, args=(serv_sock,))
 
     # Start both threads
-    #t1.start()
+    t1.start()
     t2.start()
 
     # Wait for the listening thread to finish
-    #t1.join()
-    t2.join()
+    t1.join()
    
     # close the connection
     serv_sock.close()

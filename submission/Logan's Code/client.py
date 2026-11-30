@@ -9,7 +9,6 @@ import sys
 import socket
 # import thread module
 import threading
-
 import os
 import base64
 import hashlib
@@ -35,12 +34,11 @@ message = {
     "ciphertext": "",
     "signature": "",
 }
-
+exitflag = 0
 publicKey = ""
 privateKey = ""
 username = ""
 password = ""
-
 
 # ---------- helpers ----------
 def b64(data: bytes) -> str:
@@ -200,11 +198,16 @@ def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
 # ---------- listen function ----------
 # Function that listens for incoming messages from the server and displays them
 def listen(serv_sock):
+    global exitflag
     # Checks for timeout
     try:
         # Prints data recieved 
         while True:
+            if exitflag == 1:
+                break
             data = serv_sock.recv(1024)
+            if len(data) == 0:
+                continue
             message = receiver_decrypt_and_verify(json.loads(data.decode()),privateKey, serv_sock)
             print(message)
     # On timeout
@@ -216,10 +219,13 @@ def listen(serv_sock):
 
 # ---------- speak function ----------
 def speak(serv_sock):
+    global exitflag
     # Checks for timeout
     try:
         # Continuously scans for user input and sends it to the server
         while True:
+            if exitflag == 1:
+                break
             data = input()
             command = str(data)[:4].upper()
             plainText = str(data)[5:]
@@ -230,7 +236,7 @@ def speak(serv_sock):
                 sendMessage("LIST", serv_sock)
             elif command.upper() == "QUIT":
                 sendMessage("QUIT", serv_sock)
-                break
+                exitflag = 1                    # signal to both threads upon the next loop to exit
             elif command.upper() == "TEST":
                 serv_sock.send(publicKey)
                 break
@@ -244,6 +250,8 @@ def speak(serv_sock):
 # ---------- send a message function ----------
 def sendMessage(command, serv_sock):
     global message
+    global exitflag
+
     
     if command == 'JOIN':
         message = {
@@ -281,7 +289,7 @@ def sendMessage(command, serv_sock):
         }
         toSend = json.dumps(message).encode()
         serv_sock.send(toSend)
-        reply = serv_sock.recv(1024)
+        reply = serv_sock.recv(1024)                #receive the formatted string for the list of users
         print(reply.decode())
     elif command == 'QUIT':
         message = {
@@ -296,8 +304,7 @@ def sendMessage(command, serv_sock):
             "signature": "N/A",
         }
         toSend = json.dumps(message).encode()
-        serv_sock.send(toSend)
-
+        serv_sock.send(toSend)                  #signals to server to close the socket and remove the entry
 
 # ---------- main ----------
 # Main function
@@ -345,9 +352,6 @@ def main():
 
     # Wait for the listening thread to finish
     t1.join()
-   
-    # close the connection
-    serv_sock.close()
 
 if __name__ == "__main__":
     main()

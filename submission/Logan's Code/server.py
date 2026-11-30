@@ -16,6 +16,7 @@ import json
 
 # A list of all the current clients
 cliList = list()
+cliListLock = threading.Lock()
 
 # thread function
 def threaded(cli_sock):
@@ -36,9 +37,10 @@ def threaded(cli_sock):
             elif message["header"]["type"] == "MESG":
                 mesg(message, cli_sock)
             elif message["header"]["type"] == "LIST":
-                print("List")
+                dolist(message, cli_sock)
             elif message["header"]["type"] == "QUIT":
-                print("Quit")
+                doquit(message, cli_sock)
+                break
             else:
                 print("ERROR: Unrecognized Message")
 
@@ -55,14 +57,16 @@ def join(message, cli_sock):
     # If the client list hasn't yet reached 10, continue
     if len(cliList) != 10:
         print("Made it to join!")
+        cliListLock.acquire()
         cliList.append(tuple((message["header"]["sender"], message["header"]["recipient"],cli_sock)))
+        cliListLock.release()
         print("Appended")
         print(cliList)
         #MAKE THIS PART A LIST
         #data = "You've joined!"
         #cli_sock.send(data.encode())
     else:
-        data = "Chat room is full!"
+        data = {"message": "The server is full"}
         cli_sock.send(data.encode())
         return 
 
@@ -89,6 +93,20 @@ def mesg(message, cli_sock):
             x[2].send(json.dumps(message).encode())
             return 
 
+def dolist(_, cli_sock): # send a formatted list of currently connected users
+    global cliList
+    x = "\n".join([name for name, _, _ in cliList])
+    cli_sock.send(f"SERVER: ONLINE USERS\n-----------------\n{x}".encode())
+    return
+
+def doquit(message, cli_sock): # send a list of currently connected users
+    global cliList
+    print(f"{message["header"]["sender"]} has disconnected...")
+    cli_sock.close()
+    cliListLock.acquire()
+    cliList = [x for x in cliList if x[0] != message["header"]["sender"] and x[2] is not cli_sock]
+    cliListLock.release()
+    return
 # Main function
 def main():
     # Checks for the correct number of arguments

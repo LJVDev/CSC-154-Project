@@ -12,6 +12,7 @@ import threading
 import os
 import base64
 import hashlib
+import signal
 
 from cryptography.hazmat.primitives.asymmetric import rsa, padding, utils
 from cryptography.hazmat.primitives import hashes, serialization
@@ -214,6 +215,7 @@ def listen(serv_sock):
     except OSError:
         # Informs the client they've timed out and returns
         print(f"Connection ended due to inactivity for 60 seconds \nGoodbye.")
+        os.kill(os.getpid(), signal.SIGINT)
         return
         
 
@@ -244,6 +246,8 @@ def speak(serv_sock):
                 print(f"Unknown Command. Acceptable Commands: \nMESG\nLIST\nQUIT\n")
     # On timeout returns
     except OSError:
+        return
+    except KeyboardInterrupt:
         return
 
 
@@ -335,7 +339,7 @@ def main():
     # Creates the socket
     serv_sock = socket.socket(socket.AF_INET,socket.SOCK_STREAM)
     # Sets the timeout time
-    serv_sock.settimeout(60)
+    serv_sock.settimeout(10)
     
     # connect to server on local computer
     serv_sock.connect((host,port))
@@ -344,11 +348,11 @@ def main():
     
     # Creates 2 threads, one to listen for user input and send it to the server and one to listen for server messages and display them
     t1 = threading.Thread(target = listen, args=(serv_sock,))
-    t2 = threading.Thread(target = speak, args=(serv_sock,))
+    #t2 = threading.Thread(target = speak, args=(serv_sock,))
 
     # Start both threads
     t1.start()
-    t2.start()
+    speak(serv_sock)
 
     # Wait for the listening thread to finish
     t1.join()

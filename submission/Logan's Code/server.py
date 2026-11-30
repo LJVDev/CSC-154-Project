@@ -27,7 +27,9 @@ def threaded(cli_sock):
         while True:    
             # data received from client
             data = cli_sock.recv(1024)
-            
+            if len(data) == 0:
+                doquit(None, cli_sock)
+                break
             message = json.loads(data.decode())
             print(message)
             if message["header"]["type"] == "JOIN":
@@ -47,7 +49,7 @@ def threaded(cli_sock):
     # In case of a timeout
     except OSError:
         #Close the socket
-        cli_sock.close()
+        doquit(None, cli_sock)
 
 # ------------------ join function --------------------
 def join(message, cli_sock):
@@ -101,11 +103,20 @@ def dolist(_, cli_sock): # send a formatted list of currently connected users
 
 def doquit(message, cli_sock): # send a list of currently connected users
     global cliList
-    print(f"{message["header"]["sender"]} has disconnected...")
-    cli_sock.close()
-    cliListLock.acquire()
-    cliList = [x for x in cliList if x[0] != message["header"]["sender"] and x[2] is not cli_sock]
-    cliListLock.release()
+    user = None
+    if message != None: #user quit
+        cli_sock.close()
+        cliListLock.acquire()
+        cliList = [x for x in cliList if x[0] != message["header"]["sender"] and x[2] is not cli_sock]
+        cliListLock.release()
+        print(f"{message["header"]["sender"]} has disconnected...")
+    else: #user was timed out
+        user, recp, sock = [x for x in cliList if x[2] is cli_sock][0]
+        cliListLock.acquire()
+        cliList = [x for x in cliList if x[2] is not cli_sock]
+        cliListLock.release()
+        print(f"{user} has disconnected...")
+        
     return
 # Main function
 def main():

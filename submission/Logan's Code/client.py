@@ -85,7 +85,7 @@ def generate_keypair(name: str, password: bytes):
 def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
     
     global message
-    recipient = package["header"]["recipient"]
+    recipient = package["header"]["sender"]
     
     message = {
         "header": {
@@ -102,8 +102,7 @@ def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
     serv_sock.send(toSend)
     reply = serv_sock.recv(1024)
     sendPub = serialization.load_pem_public_key(reply)
-
-    print(package)
+    print(reply.decode())
     
     # 1. Recover AES key with receiver's private key
     try:

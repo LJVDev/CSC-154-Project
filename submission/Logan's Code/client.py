@@ -13,6 +13,7 @@ import os
 import base64
 import hashlib
 import signal
+from datetime import datetime
 
 from cryptography.hazmat.primitives.asymmetric import rsa, padding, utils
 from cryptography.hazmat.primitives import hashes, serialization
@@ -23,7 +24,24 @@ import json
 import re
 import datetime
 
+class Logger:
+    #creates log file <logfile>, within <logdir>
+    def __init__(self, platform):
+        self.platform = platform
 
+    #prints a message to stdout and writes to a the timestamped log file
+    def _log(self, message, level):
+        toPrint = f"[{datetime.now()}][{self.platform}][{level}]{message}\n"
+        print(toPrint)
+
+    def writeWarn(self, message):
+        self._log(message, "WARN")
+
+    def writeError(self, message):
+        self._log(message, "ERROR")
+    
+    def writeInfo(self, message):
+        self._log(message, "INFO")
 
 # Message Format
 message = {
@@ -110,16 +128,13 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
         return 
     recipient = package["header"]["sender"]
     #do not receive if the message number does not match
-    if  package["header"]["messNum"] == None or (msg_number_dict.get(recipient) != None and msg_number_dict[recipient] >= package["header"]["messNum"]):
-       print("[X] An incoming message could not be read as the message nonce has already been sent by this user or is invalid.")
-       return
+    if msg_number_dict.get(recipient) == None:
+       msg_number_dict[recipient] = 0
+    elif int(package["header"]["messNum"]) == None or msg_number_dict[recipient] >= int(package["header"]["messNum"]):
+        print("[X] An incoming message could not be read as the message nonce has already been sent by this user or is invalid.")
+        return
     else:
-        if snd_number_dict.get(recipient) == None:
-            snd_number_dict[recipient] = 0
-        else:
-            snd_number_dict[recipient] += 1
-        
-
+        msg_number_dict[recipient] += 1
 
     messNum = snd_number_dict[recipient]
     

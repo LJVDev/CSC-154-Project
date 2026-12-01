@@ -162,7 +162,7 @@ def mesg(message, cli_sock):
            message["ciphertext"] = concat(message["ciphertext"][:-1],'b')
         else:
            message["ciphertext"] = concat(message["ciphertext"][:-1],'a')
-        logger.writeInfo("Ciphered Text was Tampered...")
+        logger.writeInfo("Cipher Text was Tampered...")
     elif mal_mode_flag == 2: #tamper sequence number
         message["header"]["messNum"] = '-1'
         logger.writeInfo("Sequence Number was Tampered...")

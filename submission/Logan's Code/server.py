@@ -13,17 +13,24 @@ from pathlib import Path
 # import time
 import time
 import json
+import random
 
 # A list of all the current clients
 cliList = list()
 cliListLock = threading.Lock()
 repeat = ""
 
+
+msgNumLock = threading.Lock()
+mal_mode_flag = 0
+current_msg_num = 0
+tmp_msg = ""
+
 # thread function
 def threaded(cli_sock):
-
     # Check for timeout 
     try:
+        global mal_mode_flag, tmp_msg
         # Continuously wait for imput
         while True:    
             # data received from client
@@ -43,6 +50,10 @@ def threaded(cli_sock):
                 dolist(message, cli_sock)
             elif message["header"]["type"] == "REPE":
                 repe(message, cli_sock)
+            elif message["header"]["type"] in ["TCIP", "TCRP", "TNUM", "TRDR", "TRSD"]: #tamper cipher
+                if 1 <= mal_mode_flag <= 4:
+                    tamper(message)
+                    mesg(message, cli_sock)
             elif message["header"]["type"] == "QUIT":
                 doquit(message, cli_sock)
                 break
@@ -53,6 +64,27 @@ def threaded(cli_sock):
     except OSError:
         #Close the socket
         doquit(None, cli_sock)
+    
+def tamper(message):
+    global cliList
+    #flip 12th bit for cipher
+    copy = message
+    
+    if copy["header"]["type"] == "TCIP": #Tamper CIPher
+        copy["header"]["type"] = "MESG"
+        copy["ciphertext"][5] = message["ciphertext"][5] ^ 0b11111111
+    if copy["header"]["type"] == "TRCP": #Tamper ReCiPient
+        copy["header"]["type"] = "MESG"
+        copy["header"]["recipient"] = [x for x,y,z in cliList if x != copy["header"]["recipient"] and x != copy["header"]["sender"]][random.randint(0,len(cliList))]
+    if copy["header"]["type"] == "TNUM": #Tamper message NUMber
+        copy["header"]["type"] = "MESG"
+        copy["header"]["msgNum"] -= 1
+    if copy["header"]["type"] == "TRDR": #Tamper ReDiRect message
+        copy = tmp_msg
+    if copy["header"]["type"] == "TRSD": #Tamper ReSenD prior message
+        copy = tmp_msg
+        
+        
 
 # ------------------ join function --------------------
 def join(message, cli_sock):
@@ -88,9 +120,10 @@ def requ(message, cli_sock):
 
 # -------------------- mesg function --------------------
 def mesg(message, cli_sock):
-    global cliList
+    global cliList, mal_mode_flag
 
     print(json.dumps(message).encode())
+    
     for x in cliList:
         if x[0] == message["header"]["recipient"]:
             x[2].send(json.dumps(message).encode())
@@ -99,7 +132,8 @@ def mesg(message, cli_sock):
 # ----------------------- repe function ------------------
 def repe(message, cli_sock):
     global repeat
-    cli_sock.send(json.dumps(repeat).encode()) 
+    message["header"]["msgNum"] = repeat
+    cli_sock.send(json.dumps(message).encode()) 
 
 def dolist(_, cli_sock): # send a formatted list of currently connected users
     global cliList
@@ -134,10 +168,16 @@ def doquit(message, cli_sock): # send a list of currently connected users
     return
 # Main function
 def main():
+    global mal_mode_flag
     # Checks for the correct number of arguments
-    if len(sys.argv)!=2:
-        print("Usage: python server.py <port number>")
+    if not (len(sys.argv) == 2 or len(sys.argv) == 3):
+        print("Usage: python server.py [-m<1|2|3|4>] <port number>")
         sys.exit(1)
+    elif len(sys.argv) == 3:
+        mal_mode_flag = int(sys.argv[1][2])
+    else:
+        pass
+        
     # Set the port number
     port = int(sys.argv[1])
     # creates the TCP socket

@@ -24,6 +24,7 @@ import re
 import datetime
 
 
+
 # Message Format
 message = {
     "header": {
@@ -44,7 +45,22 @@ privateKey = ""
 username = ""
 password = ""
 messNum = 0
+msg_number_dict = {}
+snd_number_dict = {}
 
+def tampered_encrypt_and_sign(extra, sender_private_key, serv_sock):    
+    sender_encrypt_and_sign(extra, sender_private_key, serv_sock)
+    
+def msg_number_verify(recipient, num):
+    global msg_number_dict
+    if msg_number_dict[recipient] == None:
+        msg_number_dict[recipient] = num
+        return True
+    elif msg_number_dict[recipient] >= num:
+        return False
+    else:
+        return True
+        
 # ---------- helpers ----------
 def b64(data: bytes) -> str:
     """Show bytes as readable base64 text (shortened if long)."""
@@ -64,7 +80,7 @@ PSS = padding.PSS(
 
 
 # ---------- key setup ----------
-def generate_keypair(name: str, password: bytes):
+def generate_keypair(name, password: bytes):
     """Create an RSA key pair, save it to PEM files, return (private, public)."""
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public_key = private_key.public_key()
@@ -87,13 +103,25 @@ def generate_keypair(name: str, password: bytes):
 # ---------- receiver (User B) ----------
 def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, serv_sock):
     
-    global message
+    global message, msg_number_dict
 
     if package["header"]["type"] != "MESG":
         serv_sock.send(json.dumps({"header": {"type": "REPE"}}).encode())
         return 
-
     recipient = package["header"]["sender"]
+    #do not receive if the message number does not match
+    if  package["header"]["messNum"] == None or (msg_number_dict.get(recipient) != None and msg_number_dict[recipient] >= package["header"]["messNum"]):
+       print("[X] An incoming message could not be read as the message nonce has already been sent by this user or is invalid.")
+       return
+    else:
+        if snd_number_dict.get(recipient) == None:
+            snd_number_dict[recipient] = 0
+        else:
+            snd_number_dict[recipient] += 1
+        
+
+
+    messNum = snd_number_dict[recipient]
     
     message = {
         "header": {
@@ -156,14 +184,22 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
 
 
 # ---------- sender message encryption function ----------
-def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
+def sender_encrypt_and_sign(extra, sender_private_key, serv_sock):
     global message
-    global messNum
+    global snd_number_dict
 
+    
     data = extra.split(" ", 1)
     recipient = data[0]
     plainText = data[1].encode("utf-8")
 
+    if snd_number_dict.get(recipient) == None:
+        snd_number_dict[recipient] = 0
+    else:
+        snd_number_dict[recipient] += 1
+
+    messNum = snd_number_dict[recipient]
+    
     message = {
         "header": {
             "type": "REQU",
@@ -269,8 +305,12 @@ def speak(serv_sock):
             plainText = str(data)[5:]
             if command.upper() == "MESG":
                 sender_encrypt_and_sign(plainText, privateKey, serv_sock)
+            elif command.upper() in ["TCIP", "TCRP", "TNUM", "TRDR", "TRSD"]:
+                tampered_encrypt_and_sign(plainText, privateKey, serv_sock, command.upper())
             elif command.upper() == "LIST":
                 sendMessage("LIST", serv_sock)
+            elif command.upper() == "REPE":
+                sender_encrypt_and_sign(plainText, privateKey, serv_sock)
             elif command.upper() == "QUIT":
                 sendMessage("QUIT", serv_sock)
                 exitflag = 1                    # signal to both threads upon the next loop to exit

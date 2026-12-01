@@ -44,7 +44,6 @@ username = ""
 password = ""
 messNum = 0
 msg_number_dict = {}
-snd_number_dict = {}
     
 def msg_number_verify(recipient, num):
     global msg_number_dict
@@ -98,7 +97,7 @@ def generate_keypair(name, password: bytes):
 # ---------- receiver (User B) ----------
 def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, serv_sock):
     
-    global message, msg_number_dict
+    global message, msg_number_dict, messNum
 
     if package["header"]["type"] != "MESG":
         serv_sock.send(json.dumps({"header": {"type": "REPE"}}).encode())
@@ -172,20 +171,12 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
 
 # ---------- sender message encryption function ----------
 def sender_encrypt_and_sign(extra, sender_private_key, serv_sock):
-    global message
-    global snd_number_dict
+    global message, messNum
 
     
     data = extra.split(" ", 1)
     recipient = data[0]
     plainText = data[1].encode("utf-8")
-
-    if snd_number_dict.get(recipient) == None:
-        snd_number_dict[recipient] = 0
-    else:
-        snd_number_dict[recipient] += 1
-
-    messNum = snd_number_dict[recipient]
     
     message = {
         "header": {

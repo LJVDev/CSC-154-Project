@@ -208,6 +208,7 @@ def main():
         port = int(sys.argv[1])
         # creates the TCP socket
         serv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        serv_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         # Binds the socket
         serv_sock.bind(("127.0.0.1", port))
     

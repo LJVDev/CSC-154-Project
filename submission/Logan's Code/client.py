@@ -123,7 +123,7 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
     except InvalidTag:
         print("[X] Decryption failed: ciphertext was tampered with.")
         return None
-    message = data.decode("utf-8")
+    message = package["header"]["sender"] + ": " + data.decode("utf-8")
     print(f"[2] Decrypted message: {message}")
 
     complete = (package["header"]["sender"], package["header"]["recipient"], str(package["header"]["messNum"]), 
@@ -155,7 +155,7 @@ def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
     global message
     global messNum
 
-    data = extra.rsplit(" ", 1)
+    data = extra.split(" ", 1)
     recipient = data[0]
     plainText = data[1].encode("utf-8")
 
@@ -236,7 +236,7 @@ def listen(serv_sock):
             if exitflag == 1:
                 break
             data = serv_sock.recv(1024)
-            if len(data) == 0:
+            if len(data) == 0 or data.decode() == None:
                 continue
             message = receiver_decrypt_and_verify(json.loads(data.decode()),privateKey, serv_sock)
             print(message)
@@ -246,6 +246,7 @@ def listen(serv_sock):
         print(f"Connection ended due to inactivity for 60 seconds \nGoodbye.")
         os.kill(os.getpid(), signal.SIGINT)
         return
+        
         
 
 # ---------- speak function ----------
@@ -268,9 +269,6 @@ def speak(serv_sock):
             elif command.upper() == "QUIT":
                 sendMessage("QUIT", serv_sock)
                 exitflag = 1                    # signal to both threads upon the next loop to exit
-            elif command.upper() == "TEST":
-                serv_sock.send(publicKey)
-                break
             else:
                 print(f"Unknown Command. Acceptable Commands: \nMESG [user] [message]\nLIST\nQUIT\n")
     # On timeout returns
@@ -352,13 +350,13 @@ def main():
     global username, password, publicKey, privateKey
 
     # Checks for correct number of arguments
-    if len(sys.argv)!=3:	
-        print("Usage: python client.py <server_ip> <server_port>")
+    if len(sys.argv)!=2:	
+        print("Usage: python client.py <server_port>")
         sys.exit(1)
 
-    host = sys.argv[1]
+    host = "127.0.0.1"
     # Define the port on which you want to connect
-    port = int(sys.argv[2])
+    port = int(sys.argv[1])
     
     while True:
         if not re.search(r"^[a-zA-Z0-9]{3,10}$", username):
@@ -383,11 +381,11 @@ def main():
     
     # Creates 2 threads, one to listen for user input and send it to the server and one to listen for server messages and display them
     t1 = threading.Thread(target = listen, args=(serv_sock,))
-    #t2 = threading.Thread(target = speak, args=(serv_sock,))
+    t2 = threading.Thread(target = speak, args=(serv_sock,))
 
     # Start both threads
     t1.start()
-    speak(serv_sock)
+    t2.start()
 
     # Wait for the listening thread to finish
     t1.join()

@@ -50,10 +50,6 @@ def threaded(cli_sock):
                 dolist(message, cli_sock)
             elif message["header"]["type"] == "REPE":
                 repe(message, cli_sock)
-            elif message["header"]["type"] in ["TCIP", "TCRP", "TNUM", "TRDR", "TRSD"]: #tamper cipher
-                if 1 <= mal_mode_flag <= 4:
-                    tamper(message)
-                    mesg(message, cli_sock)
             elif message["header"]["type"] == "QUIT":
                 doquit(message, cli_sock)
                 break
@@ -68,7 +64,7 @@ def threaded(cli_sock):
 def tamper(message):
     global cliList
     #flip 12th bit for cipher
-    copy = message
+    copy = message.copy()
     
     if copy["header"]["type"] == "TCIP": #Tamper CIPher
         copy["header"]["type"] = "MESG"
@@ -122,8 +118,10 @@ def requ(message, cli_sock):
 def mesg(message, cli_sock):
     global cliList, mal_mode_flag
 
-    print(json.dumps(message).encode())
-    
+    if mal_mode_flag == 1: #tamper cipher
+        message["ciphertext"][5] = message["ciphertext"][5] ^ 0b11111111
+    elif mal_mode_flag == 2: #tamper recipient
+        message["header"]["recipient"] = [x for x,y,z in cliList if x != message["header"]["recipient"] and x != message["header"]["sender"]][random.randint(0,len(cliList))]
     for x in cliList:
         if x[0] == message["header"]["recipient"]:
             x[2].send(json.dumps(message).encode())

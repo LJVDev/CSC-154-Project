@@ -111,7 +111,7 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
         print("[X] An incoming message could not be read as the message nonce has already been sent by this user or is invalid.")
         return
     else:
-        msg_number_dict[recipient] += 1
+        msg_number_dict[recipient] = int(package["header"]["messNum"])
     
     message = {
         "header": {

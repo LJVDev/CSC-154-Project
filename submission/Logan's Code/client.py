@@ -88,6 +88,11 @@ def generate_keypair(name: str, password: bytes):
 def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, serv_sock):
     
     global message
+
+    if package["header"]["type"] != "MESG":
+        serv_sock.send(json.dumps({"header": {"type": "REPE"}}).encode())
+        return 
+
     recipient = package["header"]["sender"]
     
     message = {
@@ -106,7 +111,7 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
     toSend = json.dumps(message).encode()
     serv_sock.send(toSend)
     reply = serv_sock.recv(1024)
-    sendPub = serialization.load_pem_public_key(reply)
+    sendPub = serialization.load_pem_public_key((json.loads(reply.decode()))["data"].encode())
     print(reply.decode())
     
     # 1. Recover AES key with receiver's private key
@@ -175,10 +180,10 @@ def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
     toSend = json.dumps(message).encode()
     serv_sock.send(toSend)
     reply = serv_sock.recv(1024)
-    if(reply.decode() == "No such user found"):
-        print(reply.decode())
+    if((json.loads(reply.decode()))["data"] == "No such user found"):
+        print((json.loads(reply.decode()))["data"])
         return
-    recepPub = serialization.load_pem_public_key(reply)
+    recepPub = serialization.load_pem_public_key((json.loads(reply.decode()))["data"].encode())
 
     # 1. AES key + encrypt message
     aes_key = AESGCM.generate_key(bit_length=256)
@@ -304,7 +309,7 @@ def sendMessage(command, serv_sock):
         toSend = json.dumps(message).encode()
         serv_sock.send(toSend)
         reply = serv_sock.recv(1024)
-        print(reply.decode())
+        print((json.loads(reply.decode()))["data"])
     elif command == 'MESG':
         toSend = json.dumps(message).encode()
         serv_sock.send(toSend)
@@ -325,7 +330,7 @@ def sendMessage(command, serv_sock):
         toSend = json.dumps(message).encode()
         serv_sock.send(toSend)
         reply = serv_sock.recv(1024)                #receive the formatted string for the list of users
-        print(reply.decode())
+        print((json.loads(reply.decode()))["data"])
     elif command == 'QUIT':
         message = {
             "header": {

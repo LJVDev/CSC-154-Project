@@ -17,6 +17,7 @@ import json
 # A list of all the current clients
 cliList = list()
 cliListLock = threading.Lock()
+repeat = ""
 
 # thread function
 def threaded(cli_sock):
@@ -40,6 +41,8 @@ def threaded(cli_sock):
                 mesg(message, cli_sock)
             elif message["header"]["type"] == "LIST":
                 dolist(message, cli_sock)
+            elif message["header"]["type"] == "REPE":
+                repe(message, cli_sock)
             elif message["header"]["type"] == "QUIT":
                 doquit(message, cli_sock)
                 break
@@ -70,13 +73,17 @@ def join(message, cli_sock):
 # ------------------- requ function ---------------------
 def requ(message, cli_sock):
     global cliList
+    global repeat
+
     for x in cliList:
         print(x[0])
         if x[0] == message["header"]["recipient"]:
-            cli_sock.send(x[1].encode())
+            repeat = {"header": {"type": "REQU"}, "data": x[1]}
+            cli_sock.send(json.dumps(repeat).encode())
             return
 
-    cli_sock.send("No such user found".encode())
+    repeat = {"header": {"type": "REQU"}, "data": "No such user found."}
+    cli_sock.send(json.dumps(repeat).encode())
     return
 
 # -------------------- mesg function --------------------
@@ -89,10 +96,23 @@ def mesg(message, cli_sock):
             x[2].send(json.dumps(message).encode())
             return 
 
+# ----------------------- repe function ------------------
+def repe(message, cli_sock):
+    global repeat
+    cli_sock.send(json.dumps(repeat).encode()) 
+
 def dolist(_, cli_sock): # send a formatted list of currently connected users
     global cliList
+    global repeat
     x = "\n".join([name for name, _, _ in cliList])
-    cli_sock.send(f"SERVER: ONLINE USERS\n-----------------\n{x}".encode())
+    repeat = {
+        "header": {
+            "type": "LIST",
+        },
+        "data": f"SERVER: ONLINE USERS\n-----------------\n{x}",
+    }
+
+    cli_sock.send(json.dumps(repeat).encode())
     return
 
 def doquit(message, cli_sock): # send a list of currently connected users

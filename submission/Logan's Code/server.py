@@ -4,6 +4,7 @@
 # Client-side code for a secure chat application
 
 # import socket programming library
+from operator import concat
 import sys
 import socket
 # import thread module
@@ -118,9 +119,13 @@ def mesg(message, cli_sock):
     global cliList, mal_mode_flag
 
     if mal_mode_flag == 1: #tamper cipher
-        message["ciphertext"][5] = message["ciphertext"][5] ^ 0b11111111
-    elif mal_mode_flag == 2: #tamper recipient
-        message["header"]["recipient"] = [x for x,y,z in cliList if x != message["header"]["recipient"] and x != message["header"]["sender"]][random.randint(0,len(cliList))]
+        if message["ciphertext"][5].lower() == 'a':
+           message["ciphertext"] = concat(message["ciphertext"][:-1],'b')
+        else:
+           message["ciphertext"] = concat(message["ciphertext"][:-1],'a')
+    elif mal_mode_flag == 2: #tamper sequence number
+        message["header"]["messNum"] = '-1'
+        
     for x in cliList:
         if x[0] == message["header"]["recipient"]:
             x[2].send(json.dumps(message).encode())

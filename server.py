@@ -78,7 +78,6 @@ def threaded(cli_sock):
                 doquit(None, cli_sock)
                 break
             message = json.loads(data.decode())
-            print(message)
             if message["header"]["type"] == "JOIN":
                 join(message, cli_sock)
             elif message["header"]["type"] == "REQU":
@@ -99,26 +98,6 @@ def threaded(cli_sock):
     except OSError:
         #Close the socket
         doquit(None, cli_sock)
-    
-def tamper(message):
-    global cliList
-    #flip 12th bit for cipher
-    copy = message.copy()
-    
-    if copy["header"]["type"] == "TCIP": #Tamper CIPher
-        copy["header"]["type"] = "MESG"
-        copy["ciphertext"][5] = message["ciphertext"][5] ^ 0b11111111
-    if copy["header"]["type"] == "TRCP": #Tamper ReCiPient
-        copy["header"]["type"] = "MESG"
-        copy["header"]["recipient"] = [x for x,y,z in cliList if x != copy["header"]["recipient"] and x != copy["header"]["sender"]][random.randint(0,len(cliList))]
-    if copy["header"]["type"] == "TNUM": #Tamper message NUMber
-        copy["header"]["type"] = "MESG"
-        copy["header"]["msgNum"] -= 1
-    if copy["header"]["type"] == "TRDR": #Tamper ReDiRect message
-        copy = tmp_msg
-    if copy["header"]["type"] == "TRSD": #Tamper ReSenD prior message
-        copy = tmp_msg
-        
         
 
 # ------------------ join function --------------------
@@ -215,10 +194,13 @@ def main():
     # Checks for the correct number of arguments
     try:
         if not (len(sys.argv) == 2 or len(sys.argv) == 3):
-            print("Usage: python server.py <port number> [-m<1|2|3|4>] ")
+            print("Usage: python server.py <port number> [1 or 2] ")
             sys.exit(1)
         elif len(sys.argv) == 3:
             mal_mode_flag = int(sys.argv[2])
+            if (not(mal_mode_flag == 1 or mal_mode_flag == 2)):
+                print("Usage: python server.py <port number> [1 or 2] ")
+                sys.exit(1) 
         else:
             pass
             

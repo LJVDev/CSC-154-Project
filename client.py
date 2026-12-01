@@ -23,47 +23,6 @@ from cryptography.exceptions import InvalidSignature, InvalidTag
 import json
 import re
 
-class Logger:
-    #creates log file <logfile>, within <logdir>
-    def __init__(self, logdir="./logs"):
-        self._logfile = f"{(datetime.now()).strftime('%m-%d-%H-%M')}.log"
-        self._logdir = f"{logdir}"
-        self._fullLogPath = f"{self._logdir}/{self._logfile}"
-
-        try:
-            self._fileHandler = open(self._fullLogPath, "w")
-        except PermissionError:
-            print("Check the permissions of the logger or disable logging...")
-        except OSError as e:
-            print("FileSystem Error caught with message {e}", e)
-
-        print(f"Logs for this session can be found in {self._fullLogPath}")
-
-    def close(self):
-        self._closeHandler()
-        
-    def _closeHandler(self):
-        self._fileHandler.close()
-
-    #prints a message to stdout and writes to a the timestamped log file
-    def _log(self, message, level):
-        toPrint = f"[{datetime.now()}][{level}]{message}\n"
-        print(toPrint)
-        try:
-            self._fileHandler.write(toPrint)
-        except OSError as e:
-            print("FileSystem Error caught with message {e}", e)
-            self._fileHandler.close()
-
-    def writeWarn(self, message):
-        self._log(message, "WARN")
-
-    def writeError(self, message):
-        self._log(message, "ERROR")
-    
-    def writeInfo(self, message):
-        self._log(message, "INFO")
-
 # Message Format
 message = {
     "header": {
@@ -86,9 +45,6 @@ password = ""
 messNum = 0
 msg_number_dict = {}
 snd_number_dict = {}
-
-def tampered_encrypt_and_sign(extra, sender_private_key, serv_sock):    
-    sender_encrypt_and_sign(extra, sender_private_key, serv_sock)
     
 def msg_number_verify(recipient, num):
     global msg_number_dict
@@ -176,7 +132,6 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
     serv_sock.send(toSend)
     reply = serv_sock.recv(1024)
     sendPub = serialization.load_pem_public_key((json.loads(reply.decode()))["data"].encode())
-    print(reply.decode())
     
     # 1. Recover AES key with receiver's private key
     try:
@@ -184,7 +139,7 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
     except ValueError:
         print("[X] Could not decrypt the AES key (wrong key or corrupted).")
         return None
-    print(f"[1] AES key recovered with User B's private key: {b64(aes_key)}")
+    #print(f"[1] AES key recovered with User B's private key: {b64(aes_key)}")
 
     # 2. Decrypt the message (GCM also checks it wasn't modified)
     try:
@@ -193,25 +148,23 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
         print("[X] Decryption failed: ciphertext was tampered with.")
         return None
     message = package["header"]["sender"] + ": " + data.decode("utf-8")
-    print(f"[2] Decrypted message: {message}")
+    #print(f"[2] Decrypted message: {message}")
 
     complete = (package["header"]["sender"], package["header"]["recipient"], str(package["header"]["messNum"]), 
     package["header"]["time"], package["encrypted_aes_key"], package["nonce"], package["ciphertext"])
     completeUse = ("/".join(complete))
-    print(completeUse)
 
-    #"/".join(complete).encode()
 
     # 3. Hash the decrypted message
     digest = hashlib.sha256(("/".join(complete)).encode()).digest()
-    print(f"[3] SHA-256 hash of decrypted message: {digest.hex()}")
+    #print(f"[3] SHA-256 hash of decrypted message: {digest.hex()}")
 
     # 4. Verify signature with sender's public key
     try:
         sendPub.verify(
             base64.decodebytes(package["signature"].encode()), digest, PSS, utils.Prehashed(hashes.SHA256())
         )
-        print("[4] Signature VALID: message is from User A and unchanged.")
+        #print("[4] Signature VALID: message is from User A and unchanged.")
     except InvalidSignature:
         print("[X] Signature INVALID: not from User A, or message was altered.")
         return None
@@ -261,28 +214,27 @@ def sender_encrypt_and_sign(extra, sender_private_key, serv_sock):
     aes_key = AESGCM.generate_key(bit_length=256)
     nonce = os.urandom(12)
     ciphertext = AESGCM(aes_key).encrypt(nonce, plainText, None)
-    print(f"[1] AES-256 key generated : {b64(aes_key)}")
-    print(f"[2] Encrypted message     : {b64(ciphertext)}")
+    #print(f"[1] AES-256 key generated : {b64(aes_key)}")
+    #print(f"[2] Encrypted message     : {b64(ciphertext)}")
 
     # 2. Encrypt AES key with receiver's public key
     encrypted_aes_key = recepPub.encrypt(aes_key, OAEP)
-    print(f"[3] AES key encrypted with User B's public key: {b64(encrypted_aes_key)}")
+    #print(f"[3] AES key encrypted with User B's public key: {b64(encrypted_aes_key)}")
 
     time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     complete = (username, recipient, str(messNum), time, base64.b64encode(encrypted_aes_key).decode(), 
     base64.b64encode(nonce).decode(), base64.b64encode(ciphertext).decode())
     completeUse = ("/".join(complete))
-    print(completeUse)
 
     # 3. Hash the message
     digest = hashlib.sha256(("/".join(complete)).encode()).digest()
-    print(f"[4] SHA-256 hash of message: {digest.hex()}")
+    #print(f"[4] SHA-256 hash of message: {digest.hex()}")
 
     # 4. Sign the hash with sender's private key
     signature = sender_private_key.sign(
         digest, PSS, utils.Prehashed(hashes.SHA256())
     )
-    print(f"[5] Signature (User A's private key): {b64(signature)}")
+    #print(f"[5] Signature (User A's private key): {b64(signature)}")
 
     # This bundle is what would be "sent" to User B
     message = {
@@ -341,8 +293,6 @@ def speak(serv_sock):
             plainText = str(data)[5:]
             if command.upper() == "MESG":
                 sender_encrypt_and_sign(plainText, privateKey, serv_sock)
-            elif command.upper() in ["TCIP", "TCRP", "TNUM", "TRDR", "TRSD"]:
-                tampered_encrypt_and_sign(plainText, privateKey, serv_sock, command.upper())
             elif command.upper() == "LIST":
                 sendMessage("LIST", serv_sock)
             elif command.upper() == "REPE":

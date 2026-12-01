@@ -29,3 +29,8 @@ Client Functionality:
     will tell you so
     * LIST - By putting "LIST" the server will return you a list of every user currently in the server
     * QUIT - By putting "QUIT" the server will disconnect you and the program will end.
+
+
+Logging Functionality:
+* The server will update the logs at the end of its session. To achieve this, make sure to use a keyboard interrupt (ctrl+c) when you're done with the server.
+    * If you just delete the process outright, it won't save the logs!

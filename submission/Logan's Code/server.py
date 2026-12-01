@@ -58,15 +58,10 @@ def join(message, cli_sock):
 
     # If the client list hasn't yet reached 10, continue
     if len(cliList) != 10:
-        print("Made it to join!")
         cliListLock.acquire()
         cliList.append(tuple((message["header"]["sender"], message["header"]["recipient"],cli_sock)))
         cliListLock.release()
-        print("Appended")
-        print(cliList)
-        #MAKE THIS PART A LIST
-        #data = "You've joined!"
-        #cli_sock.send(data.encode())
+        dolist(message, cli_sock)
     else:
         data = {"message": "The server is full"}
         cli_sock.send(data.encode())
@@ -75,21 +70,20 @@ def join(message, cli_sock):
 # ------------------- requ function ---------------------
 def requ(message, cli_sock):
     global cliList
-    print("Made it to requ!")
-    print(message["header"]["recipient"])
     for x in cliList:
         print(x[0])
         if x[0] == message["header"]["recipient"]:
             cli_sock.send(x[1].encode())
             return
 
-    #cli_sock.send("No such user found".encode())
+    cli_sock.send("No such user found".encode())
     return
 
 # -------------------- mesg function --------------------
 def mesg(message, cli_sock):
     global cliList
 
+    print(json.dumps(message).encode())
     for x in cliList:
         if x[0] == message["header"]["recipient"]:
             x[2].send(json.dumps(message).encode())
@@ -141,7 +135,7 @@ def main():
         # establish connection with client
         cli_sock, addr = serv_sock.accept()
         # Sets timeout
-        cli_sock.settimeout(60)
+        cli_sock.settimeout(300)
         # lock acquired by client
         # print_lock.acquire()
         print('Connected to :', addr[0], ':', addr[1])

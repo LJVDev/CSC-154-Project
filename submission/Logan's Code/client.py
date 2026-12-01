@@ -21,6 +21,7 @@ from cryptography.exceptions import InvalidSignature, InvalidTag
 
 import json
 import re
+import datetime
 
 
 # Message Format
@@ -29,6 +30,8 @@ message = {
         "type": "",
         "sender": "",
         "recipient": "",
+        "messNum": "",
+        "time": "",
     },
     "encrypted_aes_key": "",
     "nonce": "",
@@ -40,6 +43,7 @@ publicKey = ""
 privateKey = ""
 username = ""
 password = ""
+messNum = 0
 
 # ---------- helpers ----------
 def b64(data: bytes) -> str:
@@ -81,7 +85,7 @@ def generate_keypair(name: str, password: bytes):
 
 
 # ---------- receiver (User B) ----------
-def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
+def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, serv_sock):
     
     global message
     recipient = package["header"]["sender"]
@@ -91,6 +95,8 @@ def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
             "type": "REQU",
             "sender": username,
             "recipient": recipient,
+            "messNum": messNum,
+            "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         },
         "encrypted_aes_key": "N/A",
         "nonce": "N/A",
@@ -120,8 +126,15 @@ def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
     message = data.decode("utf-8")
     print(f"[2] Decrypted message: {message}")
 
+    complete = (package["header"]["sender"], package["header"]["recipient"], str(package["header"]["messNum"]), 
+    package["header"]["time"], package["encrypted_aes_key"], package["nonce"], package["ciphertext"])
+    completeUse = ("/".join(complete))
+    print(completeUse)
+
+    #"/".join(complete).encode()
+
     # 3. Hash the decrypted message
-    digest = hashlib.sha256(data).digest()
+    digest = hashlib.sha256(("/".join(complete)).encode()).digest()
     print(f"[3] SHA-256 hash of decrypted message: {digest.hex()}")
 
     # 4. Verify signature with sender's public key
@@ -140,6 +153,7 @@ def receiver_decrypt_and_verify(package, receiver_private_key, serv_sock):
 # ---------- sender message encryption function ----------
 def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
     global message
+    global messNum
 
     data = extra.rsplit(" ", 1)
     recipient = data[0]
@@ -150,6 +164,8 @@ def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
             "type": "REQU",
             "sender": username,
             "recipient": recipient,
+            "messNum": messNum,
+            "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         },
         "encrypted_aes_key": "N/A",
         "nonce": "N/A",
@@ -159,6 +175,9 @@ def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
     toSend = json.dumps(message).encode()
     serv_sock.send(toSend)
     reply = serv_sock.recv(1024)
+    if(reply.decode() == "No such user found"):
+        print(reply.decode())
+        return
     recepPub = serialization.load_pem_public_key(reply)
 
     # 1. AES key + encrypt message
@@ -172,8 +191,14 @@ def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
     encrypted_aes_key = recepPub.encrypt(aes_key, OAEP)
     print(f"[3] AES key encrypted with User B's public key: {b64(encrypted_aes_key)}")
 
+    time = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    complete = (username, recipient, str(messNum), time, base64.b64encode(encrypted_aes_key).decode(), 
+    base64.b64encode(nonce).decode(), base64.b64encode(ciphertext).decode())
+    completeUse = ("/".join(complete))
+    print(completeUse)
+
     # 3. Hash the message
-    digest = hashlib.sha256(plainText).digest()
+    digest = hashlib.sha256(("/".join(complete)).encode()).digest()
     print(f"[4] SHA-256 hash of message: {digest.hex()}")
 
     # 4. Sign the hash with sender's private key
@@ -188,12 +213,16 @@ def sender_encrypt_and_sign(extra: str, sender_private_key, serv_sock):
             "type": "MESG",
             "sender": username,
             "recipient": recipient,
+            "messNum": messNum,
+            "time": time
         },
         "encrypted_aes_key": base64.b64encode(encrypted_aes_key).decode(),
         "nonce": base64.b64encode(nonce).decode(),
         "ciphertext": base64.b64encode(ciphertext).decode(),
         "signature": base64.b64encode(signature).decode(),
     }
+    sendMessage("MESG", serv_sock)
+    messNum = messNum+1
 
 
 # ---------- listen function ----------
@@ -222,6 +251,7 @@ def listen(serv_sock):
 # ---------- speak function ----------
 def speak(serv_sock):
     global exitflag
+    global messNum
     # Checks for timeout
     try:
         # Continuously scans for user input and sends it to the server
@@ -233,7 +263,6 @@ def speak(serv_sock):
             plainText = str(data)[5:]
             if command.upper() == "MESG":
                 sender_encrypt_and_sign(plainText, privateKey, serv_sock)
-                sendMessage("MESG", serv_sock)
             elif command.upper() == "LIST":
                 sendMessage("LIST", serv_sock)
             elif command.upper() == "QUIT":
@@ -243,7 +272,7 @@ def speak(serv_sock):
                 serv_sock.send(publicKey)
                 break
             else:
-                print(f"Unknown Command. Acceptable Commands: \nMESG\nLIST\nQUIT\n")
+                print(f"Unknown Command. Acceptable Commands: \nMESG [user] [message]\nLIST\nQUIT\n")
     # On timeout returns
     except OSError:
         return
@@ -265,7 +294,9 @@ def sendMessage(command, serv_sock):
                 "recipient": publicKey.public_bytes(
                     encoding=serialization.Encoding.PEM,
                     format=serialization.PublicFormat.SubjectPublicKeyInfo,
-                    ).decode()
+                    ).decode(),
+                "messNum": messNum,
+                "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             },
             "encrypted_aes_key": "N/A",
             "nonce": "N/A",
@@ -274,8 +305,8 @@ def sendMessage(command, serv_sock):
         }
         toSend = json.dumps(message).encode()
         serv_sock.send(toSend)
-        #reply = serv_sock.recv(1024)
-        #print(reply.decode())
+        reply = serv_sock.recv(1024)
+        print(reply.decode())
     elif command == 'MESG':
         toSend = json.dumps(message).encode()
         serv_sock.send(toSend)
@@ -285,6 +316,8 @@ def sendMessage(command, serv_sock):
                 "type": "LIST",
                 "sender": username,
                 "recipient": username,
+                "messNum": messNum,
+                "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             },
             "encrypted_aes_key": "N/A",
             "nonce": "N/A",
@@ -301,6 +334,8 @@ def sendMessage(command, serv_sock):
                 "type": "QUIT",
                 "sender": username,
                 "recipient": username,
+                "messNum": messNum,
+                "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             },
             "encrypted_aes_key": "N/A",
             "nonce": "N/A",
@@ -330,7 +365,7 @@ def main():
             username = input("Please enter your username. (3-10 Characters)")
             continue
         if not re.search(r"^[a-zA-Z0-9]{5,16}$", password):
-            password = input("Please enter your password. (8-16 Characters)")
+            password = input("Please enter your password. (5-16 Characters)")
             continue
         break
     print("Generating Key Pair...")
@@ -339,7 +374,7 @@ def main():
     # Creates the socket
     serv_sock = socket.socket(socket.AF_INET,socket.SOCK_STREAM)
     # Sets the timeout time
-    serv_sock.settimeout(10)
+    serv_sock.settimeout(300)
     
     # connect to server on local computer
     serv_sock.connect((host,port))

@@ -216,7 +216,7 @@ def sender_encrypt_and_sign(extra, sender_private_key, serv_sock):
     toSend = json.dumps(message).encode()
     serv_sock.send(toSend)
     reply = serv_sock.recv(1024)
-    if((json.loads(reply.decode()))["data"] == "No such user found"):
+    if((json.loads(reply.decode()))["data"] == "No such user found."):
         print((json.loads(reply.decode()))["data"])
         return
     recepPub = serialization.load_pem_public_key((json.loads(reply.decode()))["data"].encode())

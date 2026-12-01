@@ -104,7 +104,6 @@ def requ(message, cli_sock):
     global repeat
 
     for x in cliList:
-        print(x[0])
         if x[0] == message["header"]["recipient"]:
             repeat = {"header": {"type": "REQU"}, "data": x[1]}
             cli_sock.send(json.dumps(repeat).encode())
@@ -130,8 +129,7 @@ def mesg(message, cli_sock):
 # ----------------------- repe function ------------------
 def repe(message, cli_sock):
     global repeat
-    message["header"]["msgNum"] = repeat
-    cli_sock.send(json.dumps(message).encode()) 
+    cli_sock.send(json.dumps(repeat).encode()) 
 
 def dolist(_, cli_sock): # send a formatted list of currently connected users
     global cliList
@@ -169,10 +167,10 @@ def main():
     global mal_mode_flag
     # Checks for the correct number of arguments
     if not (len(sys.argv) == 2 or len(sys.argv) == 3):
-        print("Usage: python server.py [-m<1|2|3|4>] <port number>")
+        print("Usage: python server.py <port number> [-m<1|2|3|4>] ")
         sys.exit(1)
     elif len(sys.argv) == 3:
-        mal_mode_flag = int(sys.argv[1][2])
+        mal_mode_flag = int(sys.argv[2])
     else:
         pass
         

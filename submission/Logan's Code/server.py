@@ -4,6 +4,7 @@
 # Client-side code for a secure chat application
 
 # import socket programming library
+from io import TextIOWrapper
 from operator import concat
 import sys
 import socket
@@ -15,17 +16,54 @@ from pathlib import Path
 import time
 import json
 import random
+from datetime import datetime
 
 # A list of all the current clients
 cliList = list()
 cliListLock = threading.Lock()
 repeat = ""
 
+class Logger:
+    #creates log file <logfile>, within <logdir>
+    def __init__(self, logdir="./logs"):
+        Path("./logs/").mkdir(exist_ok=True)
+        self._logfile = f"{(datetime.now()).strftime('%m-%d-%H-%M')}.log"
+        self._logdir = f"{logdir}"
+        self._fullLogPath = f"{self._logdir}/{self._logfile}"
+        self.fileHandler = open(self._fullLogPath, "x")
 
+
+    def close(self):
+        self._closeHandler()
+        
+    def _closeHandler(self):
+        self.fileHandler.close()
+
+    #prints a message to stdout and writes to a the timestamped log file
+    def _log(self, message, level):
+        toPrint = f"[{datetime.now()}][{level}]{message}\n"
+        print(toPrint)
+        try:
+            self.fileHandler.write(toPrint)
+        except OSError as e:
+            print("FileSystem Error caught with message {e}", e)
+            self.fileHandler.close()
+
+    def writeWarn(self, message):
+        self._log(message, "WARN")
+
+    def writeError(self, message):
+        self._log(message, "ERROR")
+    
+    def writeInfo(self, message):
+        self._log(message, "INFO")
+        
 msgNumLock = threading.Lock()
 mal_mode_flag = 0
 current_msg_num = 0
 tmp_msg = ""
+logger = Logger()
+
 
 # thread function
 def threaded(cli_sock):
@@ -116,19 +154,23 @@ def requ(message, cli_sock):
 
 # -------------------- mesg function --------------------
 def mesg(message, cli_sock):
-    global cliList, mal_mode_flag
-
+    
+    global cliList, mal_mode_flag, logger
+    
     if mal_mode_flag == 1: #tamper cipher
         if message["ciphertext"][5].lower() == 'a':
            message["ciphertext"] = concat(message["ciphertext"][:-1],'b')
         else:
            message["ciphertext"] = concat(message["ciphertext"][:-1],'a')
+        logger.writeInfo("Ciphered Text was Tampered...")
     elif mal_mode_flag == 2: #tamper sequence number
         message["header"]["messNum"] = '-1'
-        
+        logger.writeInfo("Sequence Number was Tampered...")
+    
     for x in cliList:
         if x[0] == message["header"]["recipient"]:
             x[2].send(json.dumps(message).encode())
+            logger.writeInfo(f"MSG [{message["header"]["sender"]}->{message["header"]["recipient"]}] - {message}")
             return 
 
 # ----------------------- repe function ------------------
@@ -169,41 +211,47 @@ def doquit(message, cli_sock): # send a list of currently connected users
     return
 # Main function
 def main():
-    global mal_mode_flag
+    global mal_mode_flag, logger
     # Checks for the correct number of arguments
-    if not (len(sys.argv) == 2 or len(sys.argv) == 3):
-        print("Usage: python server.py <port number> [-m<1|2|3|4>] ")
-        sys.exit(1)
-    elif len(sys.argv) == 3:
-        mal_mode_flag = int(sys.argv[2])
-    else:
-        pass
-        
-    # Set the port number
-    port = int(sys.argv[1])
-    # creates the TCP socket
-    serv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    # Binds the socket
-    serv_sock.bind(("127.0.0.1", port))
+    try:
+        if not (len(sys.argv) == 2 or len(sys.argv) == 3):
+            print("Usage: python server.py <port number> [-m<1|2|3|4>] ")
+            sys.exit(1)
+        elif len(sys.argv) == 3:
+            mal_mode_flag = int(sys.argv[2])
+        else:
+            pass
+            
+        # Set the port number
+        port = int(sys.argv[1])
+        # creates the TCP socket
+        serv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        # Binds the socket
+        serv_sock.bind(("127.0.0.1", port))
+    
+        print("The Chat Server Started")
+    
+        # put the socket into listening mode
+        serv_sock.listen(10)
+    
+        # a forever loop until client wants to exit
+        while True:
+            # establish connection with client
+            cli_sock, addr = serv_sock.accept()
+            # Sets timeout
+            cli_sock.settimeout(300)
+            # lock acquired by client
+            # print_lock.acquire()
+            print('Connected to :', addr[0], ':', addr[1])
+            # Start a new thread and return its identifier
+            t1 = threading.Thread(target = threaded, args=(cli_sock,))
+            # receive_thread = threading.Thread(target=receive,args=(nickname, client_socket,))
+            t1.start()
+    except KeyboardInterrupt:
+        logger.close()
+        sys.exit(0)
 
-    print("The Chat Server Started")
-
-    # put the socket into listening mode
-    serv_sock.listen(10)
-
-    # a forever loop until client wants to exit
-    while True:
-        # establish connection with client
-        cli_sock, addr = serv_sock.accept()
-        # Sets timeout
-        cli_sock.settimeout(300)
-        # lock acquired by client
-        # print_lock.acquire()
-        print('Connected to :', addr[0], ':', addr[1])
-        # Start a new thread and return its identifier
-        t1 = threading.Thread(target = threaded, args=(cli_sock,))
-        # receive_thread = threading.Thread(target=receive,args=(nickname, client_socket,))
-        t1.start()
+    
 
 if __name__ == "__main__":
     main()

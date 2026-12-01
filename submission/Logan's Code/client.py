@@ -22,17 +22,38 @@ from cryptography.exceptions import InvalidSignature, InvalidTag
 
 import json
 import re
-import datetime
 
 class Logger:
     #creates log file <logfile>, within <logdir>
-    def __init__(self, platform):
-        self.platform = platform
+    def __init__(self, logdir="./logs"):
+        self._logfile = f"{(datetime.now()).strftime('%m-%d-%H-%M')}.log"
+        self._logdir = f"{logdir}"
+        self._fullLogPath = f"{self._logdir}/{self._logfile}"
+
+        try:
+            self._fileHandler = open(self._fullLogPath, "w")
+        except PermissionError:
+            print("Check the permissions of the logger or disable logging...")
+        except OSError as e:
+            print("FileSystem Error caught with message {e}", e)
+
+        print(f"Logs for this session can be found in {self._fullLogPath}")
+
+    def close(self):
+        self._closeHandler()
+        
+    def _closeHandler(self):
+        self._fileHandler.close()
 
     #prints a message to stdout and writes to a the timestamped log file
     def _log(self, message, level):
-        toPrint = f"[{datetime.now()}][{self.platform}][{level}]{message}\n"
+        toPrint = f"[{datetime.now()}][{level}]{message}\n"
         print(toPrint)
+        try:
+            self._fileHandler.write(toPrint)
+        except OSError as e:
+            print("FileSystem Error caught with message {e}", e)
+            self._fileHandler.close()
 
     def writeWarn(self, message):
         self._log(message, "WARN")
@@ -144,7 +165,7 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
             "sender": username,
             "recipient": recipient,
             "messNum": messNum,
-            "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            "time": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         },
         "encrypted_aes_key": "N/A",
         "nonce": "N/A",
@@ -221,7 +242,7 @@ def sender_encrypt_and_sign(extra, sender_private_key, serv_sock):
             "sender": username,
             "recipient": recipient,
             "messNum": messNum,
-            "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            "time": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         },
         "encrypted_aes_key": "N/A",
         "nonce": "N/A",
@@ -247,7 +268,7 @@ def sender_encrypt_and_sign(extra, sender_private_key, serv_sock):
     encrypted_aes_key = recepPub.encrypt(aes_key, OAEP)
     print(f"[3] AES key encrypted with User B's public key: {b64(encrypted_aes_key)}")
 
-    time = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     complete = (username, recipient, str(messNum), time, base64.b64encode(encrypted_aes_key).decode(), 
     base64.b64encode(nonce).decode(), base64.b64encode(ciphertext).decode())
     completeUse = ("/".join(complete))
@@ -354,7 +375,7 @@ def sendMessage(command, serv_sock):
                     format=serialization.PublicFormat.SubjectPublicKeyInfo,
                     ).decode(),
                 "messNum": messNum,
-                "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                "time": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             },
             "encrypted_aes_key": "N/A",
             "nonce": "N/A",
@@ -375,7 +396,7 @@ def sendMessage(command, serv_sock):
                 "sender": username,
                 "recipient": username,
                 "messNum": messNum,
-                "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                "time": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             },
             "encrypted_aes_key": "N/A",
             "nonce": "N/A",
@@ -393,7 +414,7 @@ def sendMessage(command, serv_sock):
                 "sender": username,
                 "recipient": username,
                 "messNum": messNum,
-                "time": datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                "time": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             },
             "encrypted_aes_key": "N/A",
             "nonce": "N/A",

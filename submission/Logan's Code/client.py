@@ -13,6 +13,7 @@ import os
 import base64
 import hashlib
 import signal
+from datetime import datetime
 
 from cryptography.hazmat.primitives.asymmetric import rsa, padding, utils
 from cryptography.hazmat.primitives import hashes, serialization
@@ -23,7 +24,24 @@ import json
 import re
 import datetime
 
+class Logger:
+    #creates log file <logfile>, within <logdir>
+    def __init__(self, platform):
+        self.platform = platform
 
+    #prints a message to stdout and writes to a the timestamped log file
+    def _log(self, message, level):
+        toPrint = f"[{datetime.now()}][{self.platform}][{level}]{message}\n"
+        print(toPrint)
+
+    def writeWarn(self, message):
+        self._log(message, "WARN")
+
+    def writeError(self, message):
+        self._log(message, "ERROR")
+    
+    def writeInfo(self, message):
+        self._log(message, "INFO")
 
 # Message Format
 message = {

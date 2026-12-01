@@ -106,14 +106,12 @@ def receiver_decrypt_and_verify(package: dict[str, any], receiver_private_key, s
     recipient = package["header"]["sender"]
     #do not receive if the message number does not match
     if msg_number_dict.get(recipient) == None:
-       msg_number_dict[recipient] = 0
+       msg_number_dict[recipient] = int(package["header"]["messNum"])
     elif int(package["header"]["messNum"]) == None or msg_number_dict[recipient] >= int(package["header"]["messNum"]):
         print("[X] An incoming message could not be read as the message nonce has already been sent by this user or is invalid.")
         return
     else:
         msg_number_dict[recipient] += 1
-
-    messNum = snd_number_dict[recipient]
     
     message = {
         "header": {
